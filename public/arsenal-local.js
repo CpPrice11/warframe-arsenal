@@ -1,3 +1,5 @@
+import {validatePrime, primeChanges} from './prime.js?v=20261214.1';
+import {validateIncarnon} from './incarnon.js?v=20261214.1';
 export const arsenalFlags=['owned','wanted','mastered'];
 export const arsenalStoragePrefix='warframe-personal-arsenal:v1:';
 const validId=id=>typeof id==='string'&&id.length<=100&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
@@ -25,16 +27,20 @@ export function writeArsenalFlag(storage,id,flag,checked){
 }
 
 export const arsenalBackupLimit=512000;
-export function createArsenalBackup(marks,now=new Date()){
+export function createArsenalBackup(marks,now=new Date(),prime,incarnonWanted){
   const weapons=Object.entries(marks).filter(([,row])=>arsenalFlags.some(flag=>row[flag])).map(([id,row])=>({id,...Object.fromEntries(arsenalFlags.map(flag=>[flag,Boolean(row[flag])]))})).sort((a,b)=>a.id.localeCompare(b.id));
   const backup={format:'warframe-personal-arsenal',schemaVersion:1,exportedAt:now.toISOString(),weapons};
+  if(prime!==undefined){backup.schemaVersion=2;backup.prime=prime;}
+  if(incarnonWanted!==undefined){backup.schemaVersion=3;backup.prime=prime??{};backup.incarnonWanted=incarnonWanted;}
   parseArsenalBackup(JSON.stringify(backup));
   return backup;
 }
 export function parseArsenalBackup(text){
   if(typeof text!=='string'||new TextEncoder().encode(text).length>arsenalBackupLimit)throw Error('arsenalFileTooLarge');
   let data;try{data=JSON.parse(text.replace(/^\uFEFF/,''));}catch{throw Error('arsenalFileInvalid');}
-  if(!data||data.format!=='warframe-personal-arsenal'||data.schemaVersion!==1||typeof data.exportedAt!=='string'||data.exportedAt.length>40||!Number.isFinite(Date.parse(data.exportedAt))||!Array.isArray(data.weapons)||data.weapons.length>1000||Object.keys(data).some(key=>!['format','schemaVersion','exportedAt','weapons'].includes(key)))throw Error('arsenalFileInvalid');
+  if(!data||data.format!=='warframe-personal-arsenal'||![1,2,3].includes(data.schemaVersion)||typeof data.exportedAt!=='string'||data.exportedAt.length>40||!Number.isFinite(Date.parse(data.exportedAt))||!Array.isArray(data.weapons)||data.weapons.length>1000||Object.keys(data).some(key=>!['format','schemaVersion','exportedAt','weapons',...(data.schemaVersion>=2?['prime']:[]),...(data.schemaVersion===3?['incarnonWanted']:[])].includes(key)))throw Error('arsenalFileInvalid');
+  if(data.schemaVersion>=2)primeChanges(validatePrime(data.prime),{});
+  if(data.schemaVersion===3)validateIncarnon(data.incarnonWanted);
   const ids=new Set();
   for(const row of data.weapons){
     if(!row||!validId(row.id)||ids.has(row.id)||Object.keys(row).length!==4||arsenalFlags.some(flag=>typeof row[flag]!=='boolean'))throw Error('arsenalFileInvalid');

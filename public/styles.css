@@ -358,3 +358,9 @@ h1{font-size:23px}
 @media(min-width:1051px){.workspace-body.inspector-collapsed{grid-template-columns:minmax(0,1fr)}.inspector-collapsed>.inspector{display:none}}
 @media(max-width:1050px){.inspector-toggle{display:none}}
 @media(max-width:600px){.weapon-art{height:152px}}
+
+.prime-parts{list-style:none;padding:0;margin:12px 0}
+.prime-parts label{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.prime-parts select{color:var(--text);background:var(--ctp-base);padding:5px}
+
+.guide-item[id^="signature-"]:focus{outline:2px solid var(--ctp-blue);outline-offset:2px}

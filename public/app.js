@@ -1,10 +1,15 @@
-import {messages,elementKeys} from './i18n.js?v=20261022.8';
-import {filterRecords,validateCatalog,safeUrl,slug,families,types,bonusSource} from './catalog-core.js?v=20261022.8';
-import {config} from './config.js?v=20261022.8';
-import {readCatalogLocation,catalogLocationUrl} from './catalog-location.js?v=20261022.8';
+import {signatures} from './signature.js?v=20261214.1';
+import {messages,elementKeys} from './i18n.js?v=20261214.1';
+import {filterRecords,validateCatalog,safeUrl,slug,families,types,bonusSource} from './catalog-core.js?v=20261214.1';
+import {config} from './config.js?v=20261214.1';
+import {readCatalogLocation,catalogLocationUrl} from './catalog-location.js?v=20261214.1';
 
-import {arsenalFlags,arsenalStoragePrefix,readArsenal,writeArsenalFlag,createArsenalBackup,parseArsenalBackup,planArsenalImport,importArsenalBackup,arsenalBackupLimit} from './arsenal-local.js?v=20261022.8';
+import {arsenalFlags,arsenalStoragePrefix,readArsenal,writeArsenalFlag,createArsenalBackup,parseArsenalBackup,planArsenalImport,importArsenalBackup,arsenalBackupLimit} from './arsenal-local.js?v=20261214.1';
 
+import {primeItems, primeKey, readPrime, primeChanges, primeMissing} from './prime.js?v=20261214.1';
+
+import {incarnonItems, incarnonPrefix, readIncarnon} from './incarnon.js?v=20261214.1';
+const collectionItems=section=>section==='prime'?primeItems:section==='incarnon'?incarnonItems:null;
 const $=s=>document.querySelector(s);
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon=name=>`<i data-lucide="${name}" aria-hidden="true"></i>`;
@@ -49,13 +54,18 @@ function applyLocation(route){
   arsenalFilter=arsenalFlags.includes(history.state?.personalFilter)?history.state.personalFilter:'';
   ({section,view,lang}=route);selected=route.selected;explicitSelection=Boolean(selected);detailTab=route.tab;
   for(const key of ['search','type','element','sort'])state[key]=route[key];
-  const record=selected&&findRecord(selected);
+  const record=selected&&(section==='guides'?signatures.find(item=>item.id===selected&&signatureFrame(item)):collectionItems(section)?collectionItems(section).find(item=>item.id===selected):findRecord(selected));
   if(selected&&(!record||record.archived)){selected='';explicitSelection=false;toast('recordUnavailable');}
   $('#search').value=state.search;searchEditing=false;
   if($('#detail-dialog').open)$('#detail-dialog').close();
   if(explicitSelection)inspectorCollapsed=false;
   localize();render();
-  if(explicitSelection)openMobileDetail();
+  if(explicitSelection){
+    if(section==='guides'){
+      const guide=document.getElementById(selected);
+      guide?.focus({preventScroll:true});guide?.scrollIntoView({block:'center'});
+    }else openMobileDetail();
+  }
 }
 function shareLocation(record){return catalogLocationUrl(location.href,{selected:record.id,lang,tab:detailTab}).href;}
 function closeNavigation(){
@@ -93,7 +103,7 @@ function localize(){
 function renderNavigation(){
   const count=key=>catalog.weapons.filter(r=>!r.archived&&(key==='all'||r.family===key)).length;
   const button=(key,label,art,n)=>`<button type="button" class="nav-button" data-section="${key}" ${section===key?'aria-current="page"':''}>${art}<span>${escape(label)}</span>${n!==undefined?`<span class="count">${n}</span>`:''}</button>`;
-  $('#navigation').innerHTML=button('all',t('allWeapons'),icon('library'),count('all'))+families.map(f=>button(f,t(f),`<span class="family-icon ${f}" aria-hidden="true">${f[0]}</span>`,count(f))).join('')+'<div class="nav-separator"></div>'+button('progenitors',t('progenitors'),icon('users-round'),catalog.progenitors.filter(r=>!r.archived).length)+button('guides',t('guides'),icon('book-open'))+(owner?'<div class="nav-separator"></div>'+button('tools',t('tools'),icon('wrench')):'');
+  $('#navigation').innerHTML=button('all',t('allWeapons'),icon('library'),count('all'))+families.map(f=>button(f,t(f),`<span class="family-icon ${f}" aria-hidden="true">${f[0]}</span>`,count(f))).join('')+'<div class="nav-separator"></div>'+button('progenitors',t('progenitors'),icon('users-round'),catalog.progenitors.filter(r=>!r.archived).length)+button('guides',t('guides'),icon('book-open'))+button('prime',t('prime'),icon('sparkles'),primeItems.length)+button('incarnon',t('incarnon'),icon('sparkles'),incarnonItems.length)+(owner?'<div class="nav-separator"></div>'+button('tools',t('tools'),icon('wrench')):'');
 }
 function image(r,large=false){return r.image?`<img src="${escape(r.image)}" alt="" ${large?'':'loading="lazy"'} decoding="async" width="256" height="256">`:`<span class="fallback-image" aria-label="${escape(t('noImage'))}">${icon(r.kind==='progenitor'?'user-round':'crosshair')}</span>`;}
 function card(r){
@@ -103,13 +113,13 @@ function card(r){
   return `<button type="button" class="weapon-card" data-id="${r.id}" aria-pressed="${selected===r.id}"><span class="weapon-art">${image(r)}${r.family?`<span class="family-tag">${escape(t(r.family))}</span>`:''}${view==='grid'?meta:''}${badge}</span><span class="card-text"><span class="card-name">${escape(title(r))}</span><span class="card-subtitle">${escape(lang!=='en'?r.name_en:r.name_uk)}</span></span>${view==='list'?meta:''}</button>`;
 }
 function renderArsenal(){
-  const visible=section==='all'||families.includes(section);
-  $('#personal-arsenal').hidden=!visible;$('#arsenal-filter-label').hidden=!visible;
+  const visible=Boolean(collectionItems(section))||section==='all'||families.includes(section);
+  $('#personal-arsenal').hidden=!visible;$('#arsenal-filter-label').hidden=!visible||Boolean(collectionItems(section));
   if(!visible){$('#personal-arsenal').innerHTML='';return;}
   $('#arsenal-filter').innerHTML=[['','allPersonal'],...arsenalFlags.map(k=>[k,k])].map(([value,key])=>`<option value="${value}" ${arsenalFilter===value?'selected':''}>${t(key)}</option>`).join('');
   $('#arsenal-filter').disabled=!arsenalReady;
   $('#arsenal-filter-label').classList.toggle('active',Boolean(arsenalFilter));
-  const progress=arsenalReady?`<ul class="arsenal-progress">${families.map(f=>{const weapons=catalog.weapons.filter(r=>!r.archived&&r.family===f),count=weapons.filter(r=>arsenal[r.id]?.owned).length;return `<li><span>${t(f)}</span><strong>${t('collected',{count:new Intl.NumberFormat(lang).format(count),total:new Intl.NumberFormat(lang).format(weapons.length)})}</strong><progress max="${weapons.length||1}" value="${count}" aria-label="${t('collectionProgress',{family:t(f)})}"></progress></li>`;}).join('')}</ul>`:'';
+  const progress=arsenalReady&&!collectionItems(section)?`<ul class="arsenal-progress">${families.map(f=>{const weapons=catalog.weapons.filter(r=>!r.archived&&r.family===f),count=weapons.filter(r=>arsenal[r.id]?.owned).length;return `<li><span>${t(f)}</span><strong>${t('collected',{count:new Intl.NumberFormat(lang).format(count),total:new Intl.NumberFormat(lang).format(weapons.length)})}</strong><progress max="${weapons.length||1}" value="${count}" aria-label="${t('collectionProgress',{family:t(f)})}"></progress></li>`;}).join('')}</ul>`:'';
   $('#personal-arsenal').innerHTML=`<div class="arsenal-heading"><h2>${icon('backpack')}${t('myArsenal')}</h2><div class="arsenal-transfer-actions"><button type="button" id="arsenal-export" class="secondary-button" ${!arsenalReady?'disabled':''}>${icon('download')}${t('arsenalExport')}</button><button type="button" id="arsenal-import" class="secondary-button" ${!arsenalReady?'disabled':''}>${icon('upload')}${t('arsenalImport')}</button></div></div><p class="detail-note">${t('arsenalLocal')}</p><p id="arsenal-transfer-status" class="arsenal-save-status" role="status" hidden></p>${progress}${arsenalLoadError?`<p class="arsenal-error" role="alert">${t(arsenalLoadError)}</p>`:''}`;
 }
 function personalControls(r){
@@ -126,7 +136,7 @@ function saveArsenal(input){
   if(!arsenalReady||!arsenalFlags.includes(flag)||!record||record.kind!=='weapon'||record.archived)return;
   try{writeArsenalFlag(localStorage,id,flag,input.checked);arsenal[id]??={owned:false,wanted:false,mastered:false};arsenal[id][flag]=input.checked;arsenalMessage={id,key:'arsenalSavedLocally'};}
   catch{arsenalMessage={id,key:'arsenalSaveFailed'};}
-  if(arsenalFilter&&!arsenal[selected]?.[arsenalFilter]&&$('#detail-dialog').open)$('#detail-dialog').close();
+  if(!collectionItems(section)&&arsenalFilter&&!arsenal[selected]?.[arsenalFilter]&&$('#detail-dialog').open)$('#detail-dialog').close();
   render();saveLocation('replace');
   const panel=$('#detail-dialog').open?$('#mobile-inspector'):$('#inspector'),control=panel.querySelector(`[data-weapon="${id}"][data-arsenal-flag="${flag}"]`);
   if(control)control.focus({preventScroll:true});else $('#catalog-heading').focus();
@@ -138,7 +148,7 @@ function downloadJson(data,name){
 }
 function exportArsenal(){
   const status=$('#arsenal-transfer-status');status.hidden=false;
-  try{downloadJson(createArsenalBackup(readArsenal(localStorage)),'warframe-arsenal-'+new Date().toISOString().slice(0,10)+'.json');status.textContent=t('arsenalExported');}
+  try{downloadJson(createArsenalBackup(readArsenal(localStorage),new Date(),readPrime(localStorage),readIncarnon(localStorage)),'warframe-arsenal-'+new Date().toISOString().slice(0,10)+'.json');status.textContent=t('arsenalExported');}
   catch{status.textContent=t('arsenalExportFailed');}
 }
 const activeWeaponIds=()=>new Set(catalog.weapons.filter(r=>!r.archived).map(r=>r.id));
@@ -148,7 +158,12 @@ function renderArsenalImport(){
   if(!arsenalImport||!arsenalReady)return;
   const plan=planArsenalImport(arsenalImport,arsenal,activeWeaponIds()),marks=plan.changes.reduce((sum,row)=>sum+row.flags.length,0),number=n=>new Intl.NumberFormat(lang).format(n);
   preview.innerHTML=`<p>${t('arsenalImportCounts',{weapons:number(plan.changes.length),marks:number(marks)})}</p>${plan.skipped.length?`<p class="arsenal-import-warning">${t('arsenalImportSkipped',{count:number(plan.skipped.length)})}</p>`:''}${marks?`<h3>${t('arsenalImportChanges')}</h3><ul>${plan.changes.map(row=>`<li><strong>${escape(title(findRecord(row.id)))}</strong><span>${escape(row.flags.map(flag=>t(flag)).join(' · '))}</span></li>`).join('')}</ul>`: `<p>${t('arsenalImportNoChanges')}</p>`}`;
-  button.hidden=!marks;
+  const changes=arsenalImport.prime?primeChanges(arsenalImport.prime,readPrime(localStorage)):[];
+  if(changes.length)preview.insertAdjacentHTML('beforeend',`<h3>${t('prime')}</h3><ul>${changes.map(row=>`<li>${row.item.name} · ${t(row.part)} <span>${row.before} → ${row.count}</span></li>`).join('')}</ul>`);
+  const wanted=incarnonImportChanges();
+  if(wanted.length)preview.insertAdjacentHTML('beforeend',`<h3>${t('incarnon')}</h3><ul>${wanted.map(item=>`<li>${item.name}</li>`).join('')}</ul>`);
+  if((changes.length||wanted.length)&&!marks)preview.querySelectorAll(':scope > p').forEach(p=>{if(!p.className)p.remove();});
+  button.hidden=!marks&&!changes.length&&!wanted.length;
 }
 async function readArsenalFile(){
   const input=$('#arsenal-import-file'),file=input.files[0],generation=++arsenalFileVersion;
@@ -168,9 +183,21 @@ function openArsenalImport(){
   arsenalImport=null;arsenalFileVersion++;$('#arsenal-import-file').value='';$('#arsenal-import-file').removeAttribute('aria-invalid');$('#arsenal-import-file').removeAttribute('aria-busy');$('#arsenal-import-error').hidden=true;
   renderArsenalImport();$('#arsenal-import-dialog').showModal();$('#arsenal-import-file').focus();
 }
+function incarnonImportChanges(){
+  if(!arsenalImport.incarnonWanted?.length)return [];
+  const existing=readIncarnon(localStorage);
+  return incarnonItems.filter(({id})=>arsenalImport.incarnonWanted.includes(id)&&!existing.includes(id));
+}
 function confirmArsenalImport(){
   if(!arsenalImport)return;
   try{
+    if(arsenalImport.prime){
+      const progress=readPrime(localStorage);
+      const changes=primeChanges(arsenalImport.prime,progress);
+      for(const row of changes)progress[row.key]=row.count;
+      if(changes.length)localStorage.setItem(primeKey,JSON.stringify(progress));
+    }
+    for(const {id} of incarnonImportChanges())localStorage.setItem(incarnonPrefix+id,'1');
     const result=importArsenalBackup(localStorage,arsenalImport,activeWeaponIds());loadArsenal();render();saveLocation('replace');
     if(!arsenalReady)throw Error(arsenalLoadError);
     if(result.remaining){renderArsenalImport();showError($('#arsenal-import-error'),'arsenalImportPartial');return;}
@@ -182,6 +209,25 @@ function updateInspectorToggle(){
   button.innerHTML=icon(inspectorCollapsed?'panel-right-open':'panel-right-close');button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-expanded',String(!inspectorCollapsed));
   $('.workspace-body').classList.toggle('inspector-collapsed',inspectorCollapsed);
 }
+function signatureLink(section,selected,label){
+  const href=catalogLocationUrl(location.href,{section,selected,lang,view});
+  return `<a class="progenitor-link" data-signature href="${escape(href.href)}">${escape(label)}${icon('arrow-right')}</a>`;
+}
+function signatureFrame(item){
+  return catalog.progenitors.find(frame=>frame.id===item.frameId&&!frame.archived);
+}
+function signatureLinks(frame){
+  return signatures.filter(item=>item.frameId===frame.id).map(item=>
+    `<section class="guide-item"><h2>${t('signature')}</h2>${signatureLink('guides',item.id,item.name)}<p>${t(item.bonus)}</p></section>`
+  ).join('');
+}
+function signatureGuide(item){
+  const frame=signatureFrame(item);
+  return `<article class="guide-item" id="${item.id}" tabindex="-1"><h2>${t('signature')} · ${item.name}</h2>
+    <p>${t('signatureFrame')} · ${signatureLink('progenitors',frame.id,title(frame))}</p>
+    <p>${t(item.bonus)}</p>${lang==='uk'?`<p>${t('signatureNote')}</p>`:''}
+    <a href="${item.source}" target="_blank" rel="noopener noreferrer">${icon('arrow-up-right')}${t('source')}</a></article>`;
+}
 function render(){
   if(!catalog)return;
   renderNavigation();
@@ -189,8 +235,27 @@ function render(){
   const name=t(section==='all'?'allWeapons':section);$('#catalog-heading').textContent=name;
   $('#add-record').hidden=!owner||section==='tools';$('#filters').hidden=section==='guides'||section==='tools';$('#type-filter').closest('label').hidden=section==='progenitors';$('.view-controls').hidden=section==='guides'||section==='tools';
   $('#inspector-toggle').hidden=section==='guides'||section==='tools';updateInspectorToggle();
+  if(collectionItems(section)){
+    $('#add-record').hidden=$('#filters').hidden=$('.view-controls').hidden=true;
+    const query=state.search.trim().toLowerCase();
+    const items=collectionItems(section).filter(item=>[item.name,...(item.variants??[])].some(name=>name.toLowerCase().includes(query)));
+    if(!items.some(item=>item.id===selected)){selected=items[0]?.id||'';explicitSelection=false;}
+    const panel=$('#catalog');panel.className='weapon-grid list-view';panel.setAttribute('aria-busy','false');
+    panel.innerHTML=items.map(item=>`<button type="button" class="secondary-button" data-id="${item.id}" aria-pressed="${selected===item.id}">${item.name}${item.kind?' · '+t(item.kind):''}</button>`).join('')||`<p>${t('noResults')}</p>`;
+    $('#result-count').textContent=new Intl.NumberFormat(lang).format(items.length);
+    renderInspector();refreshIcons();return;
+  }
   const personal=arsenalReady&&(section==='all'||families.includes(section))?arsenalFilter:'';
   const list=filterRecords(catalog,{section,...state,lang}).filter(r=>!personal||arsenal[r.id]?.[personal]);
+  if(section==='guides'){
+    const query=state.search.trim().toLowerCase();
+    const matches=signatures.filter(item=>{
+      const frame=signatureFrame(item);
+      return frame&&[item.name,t('signature'),t(item.bonus),frame.name_en,frame.name_ru,frame.name_uk].some(value=>value?.toLowerCase().includes(query));
+    });
+    if(!matches.some(item=>item.id===selected)){selected='';explicitSelection=false;}
+    list.unshift(...matches);
+  }
   const activeCount=[state.search.trim(),state.type,state.element,state.sort!=='original',personal].filter(Boolean).length;
   $('#reset-filters').hidden=activeCount===0;$('#active-filters').hidden=activeCount===0;
   $('#active-filters').textContent=t('activeFilters',{count:new Intl.NumberFormat(lang).format(activeCount)});
@@ -199,7 +264,7 @@ function render(){
   const panel=$('#catalog');panel.setAttribute('aria-busy','false');
   if(section==='tools'){panel.className='tool-list';renderTools();renderInspector();refreshIcons();return;}
   if(section==='guides'){
-    panel.className='guide-list';panel.innerHTML=list.map(r=>`<article class="guide-item">${owner?`<button class="secondary-button edit-guide" type="button" data-edit="${r.id}">${icon('pencil')}${t('edit')}</button>`:''}<h2>${escape(title(r))}</h2><p ${lang!=='uk'&&!r['body_'+lang]?'lang="uk"':''}>${escape(note(r,'body'))}</p>${r.url?`<a href="${escape(r.url)}" target="_blank" rel="noopener noreferrer">${icon('arrow-up-right')}${t('source')}</a>`:''}</article>`).join('');
+    panel.className='guide-list';panel.innerHTML=list.map(r=>signatures.includes(r)?signatureGuide(r):`<article class="guide-item">${owner?`<button class="secondary-button edit-guide" type="button" data-edit="${r.id}">${icon('pencil')}${t('edit')}</button>`:''}<h2>${escape(title(r))}</h2><p ${lang!=='uk'&&!r['body_'+lang]?'lang="uk"':''}>${escape(note(r,'body'))}</p>${r.url?`<a href="${escape(r.url)}" target="_blank" rel="noopener noreferrer">${icon('arrow-up-right')}${t('source')}</a>`:''}</article>`).join('');
   }else{
     if(!list.some(r=>r.id===selected)){selected=list[0]?.id||'';explicitSelection=false;}
     panel.className='weapon-grid'+(view==='list'?' list-view':'');panel.innerHTML=list.map(card).join('');
@@ -208,8 +273,29 @@ function render(){
   $('#grid-view').setAttribute('aria-pressed',String(view==='grid'));$('#list-view').setAttribute('aria-pressed',String(view==='list'));
   renderInspector();refreshIcons();
 }
+function currentDetail(){return detail(collectionItems(section)?collectionItems(section).find(item=>item.id===selected):findRecord(selected));}
 function detail(r){
   const header=`<div class="inspector-head detail-head"><span>${t('details')}</span><button type="button" class="icon-button mobile-close" data-action="close-detail" aria-label="${t('close')}">${icon('x')}</button></div>`;
+  if(r&&section==='incarnon'){
+    let wanted=false,storageError=false;
+    try{wanted=readIncarnon(localStorage).includes(r.id);}catch{storageError=true;}
+    return header+`<div class="inspector-content"><h2>${r.name}</h2>
+      <h3>${t('incarnonCompatible')}</h3><ul>${r.variants.map(name=>`<li>${name}</li>`).join('')}</ul>
+      <label><input type="checkbox" data-incarnon="${r.id}" ${wanted?'checked':''} ${storageError?'disabled':''}> ${t('incarnonWanted')}</label>
+      <p class="arsenal-error" role="alert" ${storageError?'':'hidden'}>${t('incarnonSaveError')}</p>
+      <p class="detail-note">${t('incarnonNames')}</p>
+      <a class="secondary-button" href="https://www.warframe.com/en/patch-notes/pc/33-0-0">${t('source')}</a></div>`;
+  }
+  if(r&&section==='prime'){
+    let progress;
+    try{progress=readPrime(localStorage);}catch{return header+`<p role="alert">${t('arsenalStorageInvalid')}</p>`;}
+    return header+`<div class="inspector-content"><h2>${r.name}</h2><p>${t(r.kind)}</p><p class="detail-note">${t('primeHelp')}</p><p id="prime-missing" role="status">${t('primeMissing',{count:primeMissing(r,progress)})}</p>
+      <ul class="prime-parts">${Object.entries(r.parts).map(([part,required])=>{
+        const key=r.id+':'+part,count=Math.min(required,progress[key]??0);
+        const control=required===1?`<input type="checkbox" data-prime="${key}" ${count?'checked':''}>`:`<select data-prime="${key}">${Array.from({length:required+1},(_,i)=>`<option value="${i}" ${count===i?'selected':''}>${i}/${required}</option>`).join('')}</select>`;
+        return `<li><label><span>${t(part)}</span>${control}</label></li>`;
+      }).join('')}</ul><p id="prime-error" role="alert" hidden></p><a class="secondary-button" href="https://wiki.warframe.com/w/${r.source}">${t('source')}</a></div>`;
+  }
   if(!r||section==='guides'||section==='tools')return header+`<div class="empty-state">${icon('panel-right')}<h2>${t('selectRecord')}</h2><p>${t('selectRecordHelp')}</p></div>`;
   const sectionNote=(key,label)=>note(r,key)?`<section class="detail-section"><h3>${t(label)}</h3><p ${lang!=='uk'&&!r[key+'_'+lang]?'lang="uk"':''}>${escape(note(r,key))}</p></section>`:'';
   const source=bonusSource(r);
@@ -217,11 +303,11 @@ function detail(r){
   const bonuses=r.kind==='weapon'?`<div class="bonus-pair">${bonus(r.recommended,'recommendedBonus')}${bonus(r.alternative,'alternative')}</div>${source==='ergo'||source==='eleanor'?`<p class="detail-note bonus-source">${t(source==='ergo'?'ergoBonus':'eleanorBonus')}</p>`:''}`:`<div class="detail-section"><span class="field-label">${t('bonus')}</span>${chip(r.element)}</div>`;
   const actions=r.kind==='weapon'?`<div class="detail-actions">${r.build_url?`<a class="primary-button" href="${escape(r.build_url)}" target="_blank" rel="noopener noreferrer">${icon('external-link')}${t('build')}</a>`:`<span class="detail-note">${t('noBuild')}</span>`}${r.source_url?`<a class="secondary-button" href="${escape(r.source_url)}" target="_blank" rel="noopener noreferrer">${icon('arrow-up-right')}${t('source')}</a>`:''}<button type="button" class="secondary-button share-action" data-share="${r.id}">${icon('link')}${t('copyLink')}</button></div><div class="share-fallback" hidden><label>${t('copyLinkManually')}<input type="url" readonly value="${escape(shareLocation(r))}"></label></div>`:'';
   const content=r.kind==='weapon'?(detailTab==='matrix'?`<table class="matrix"><caption class="sr-only">${t('elementMatrix')}</caption><tbody>${elementKeys.map(e=>{const value=(lang==='ru'?r.matrix_ru?.[e]:undefined)||r.matrix?.[e]||'';const [grade,...rest]=value.split(' • ');return `<tr><th scope="row">${chip(e)}</th><td>${grade?`<span class="grade">${escape(grade)}</span><br><span lang="${lang==='ru'&&r.matrix_ru?.[e]?'ru':'uk'}">${escape(rest.join(' • '))}</span>`:'—'}</td></tr>`;}).join('')}</tbody></table><p class="detail-note">${t('ratingHelp')}</p>`:`${lang!=='uk'&&!r['reason_'+lang]?`<div class="source-language">${t('notesLanguage')}</div>`:''}${sectionNote('reason','reason')}${sectionNote('mechanic','mechanic')}${sectionNote('obtain','obtain')}`):sectionNote('reason','reason');
-  return header+`<div class="inspector-content"><div class="detail-summary"><div><div class="inspector-family">${r.family?`<span class="family-icon ${r.family}">${r.family[0]}</span>${t(r.family)}<span> / </span>${t(r.type)}`:t('progenitors')}</div><h2>${escape(title(r))}</h2><p class="english-name">${escape(lang!=='en'?r.name_en:r.name_uk)}</p></div><div class="inspector-hero">${image(r,true)}</div></div>${bonuses}${actions}${personalControls(r)}${r.kind==='weapon'?`<div class="detail-tabs"><button type="button" data-tab="overview" aria-pressed="${detailTab==='overview'}">${icon('file-text')}${t('overview')}</button><button type="button" data-tab="matrix" aria-pressed="${detailTab==='matrix'}">${icon('table-2')}${t('elementMatrix')}</button></div>`:''}${content}</div>${owner?`<div class="inspector-bottom"><button type="button" class="secondary-button" data-edit="${r.id}">${icon('pencil')}${t('edit')}</button>${r.build_url?`<button type="button" class="secondary-button" data-check="${r.id}">${icon('link')}${t('checkBuild')}</button>`:''}<p class="detail-note" id="check-result" role="status"></p></div>`:''}`;
+  return header+`<div class="inspector-content"><div class="detail-summary"><div><div class="inspector-family">${r.family?`<span class="family-icon ${r.family}">${r.family[0]}</span>${t(r.family)}<span> / </span>${t(r.type)}`:t('progenitors')}</div><h2>${escape(title(r))}</h2><p class="english-name">${escape(lang!=='en'?r.name_en:r.name_uk)}</p></div><div class="inspector-hero">${image(r,true)}</div></div>${bonuses}${r.kind==='progenitor'?signatureLinks(r):''}${actions}${personalControls(r)}${r.kind==='weapon'?`<div class="detail-tabs"><button type="button" data-tab="overview" aria-pressed="${detailTab==='overview'}">${icon('file-text')}${t('overview')}</button><button type="button" data-tab="matrix" aria-pressed="${detailTab==='matrix'}">${icon('table-2')}${t('elementMatrix')}</button></div>`:''}${content}</div>${owner?`<div class="inspector-bottom"><button type="button" class="secondary-button" data-edit="${r.id}">${icon('pencil')}${t('edit')}</button>${r.build_url?`<button type="button" class="secondary-button" data-check="${r.id}">${icon('link')}${t('checkBuild')}</button>`:''}<p class="detail-note" id="check-result" role="status"></p></div>`:''}`;
 }
-function renderInspector(){if(editing)return;const html=detail(findRecord(selected));if($('#detail-dialog').open){$('#mobile-inspector').innerHTML=html;$('#inspector').innerHTML='';}else $('#inspector').innerHTML=html;}
+function renderInspector(){if(editing)return;const html=currentDetail();if($('#detail-dialog').open){$('#mobile-inspector').innerHTML=html;$('#inspector').innerHTML='';}else $('#inspector').innerHTML=html;}
 function moveInspector(from,to){const focused=from.contains(document.activeElement)?document.activeElement:null;to.replaceChildren(...from.childNodes);return focused;}
-function openMobileDetail(){if(matchMedia('(max-width:1050px)').matches){const focus=editing?moveInspector($('#inspector'),$('#mobile-inspector')):null;if(!editing){$('#mobile-inspector').innerHTML=detail(findRecord(selected));$('#inspector').innerHTML='';}if(!$('#detail-dialog').open)$('#detail-dialog').showModal();if(!editing)$('#detail-dialog').scrollTop=0;focus?.focus({preventScroll:true});refreshIcons();}}
+function openMobileDetail(){if(matchMedia('(max-width:1050px)').matches){const focus=editing?moveInspector($('#inspector'),$('#mobile-inspector')):null;if(!editing){$('#mobile-inspector').innerHTML=currentDetail();$('#inspector').innerHTML='';}if(!$('#detail-dialog').open)$('#detail-dialog').showModal();if(!editing)$('#detail-dialog').scrollTop=0;focus?.focus({preventScroll:true});refreshIcons();}}
 async function confirmAction(titleKey,textKey){const dialog=$('#confirm-dialog');$('#confirm-title').textContent=t(titleKey);$('#confirm-text').textContent=t(textKey);dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true}));}
 async function leaveEditor(){if(saving){toast('busy');return false;}if(dirty&&!await confirmAction('unsavedTitle','unsavedHelp'))return false;editing=false;dirty=false;return true;}
 function formField(key,label,value='',textarea=false,required=false){const id='field-'+key;return `<label for="${id}">${t(label)}${required?' *':''}${textarea?`<textarea id="${id}" name="${key}" maxlength="6000" ${required?'required':''}>${escape(value)}</textarea>`:`<input id="${id}" name="${key}" value="${escape(value)}" maxlength="${key.includes('name')?'200':'2048'}" ${required?'required':''}>`}</label>`;}
@@ -312,6 +398,17 @@ document.addEventListener('click',async event=>{
   searchEditing=false;
   if(b.id==='owner-link'){event.preventDefault();if(owner){if(!await leaveEditor())return;section='tools';render();}else await startLogin();closeNavigation();return;}
   if(!catalog)return;
+  if(b.hasAttribute('data-signature')){
+    if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();
+    if(!await leaveEditor())return;
+    applyLocation(readCatalogLocation(new URL(b.href).search,{},lang));saveLocation();
+    if(section==='progenitors'&&!$('#detail-dialog').open){
+      const card=document.querySelector(`[data-id="${selected}"]`);
+      card?.focus();card?.scrollIntoView({block:'nearest'});$('#inspector').scrollTop=0;
+    }
+    return;
+  }
   if(b.hasAttribute('data-progenitors')){
     if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
     event.preventDefault();if(!await leaveEditor())return;
@@ -364,7 +461,7 @@ window.addEventListener('popstate',async event=>{
 document.addEventListener('submit',e=>{if(e.target.id==='editor-form'){e.preventDefault();submitEditor(e.target);}});
 document.addEventListener('input',e=>{if(e.target.closest('#editor-form'))dirty=true;});
 window.addEventListener('storage',event=>{
-  if(event.key!==null&&!event.key.startsWith(arsenalStoragePrefix))return;
+  if(event.key!==null&&event.key!==primeKey&&!event.key.startsWith(arsenalStoragePrefix)&&!event.key.startsWith(incarnonPrefix))return;
   loadArsenal();arsenalMessage={};
   if(!catalog)return;
   if(arsenalFilter&&!arsenal[selected]?.[arsenalFilter]&&$('#detail-dialog').open)$('#detail-dialog').close();
@@ -373,6 +470,39 @@ window.addEventListener('storage',event=>{
 $('#arsenal-import-file').addEventListener('change',readArsenalFile);
 $('#arsenal-import-dialog').addEventListener('close',()=>{arsenalFileVersion++;arsenalImport=null;$('#arsenal-import')?.focus({preventScroll:true});});
 document.addEventListener('change',e=>{if(e.target.closest('#editor-form'))dirty=true;if(e.target.matches('[data-arsenal-flag]'))saveArsenal(e.target);});
+document.addEventListener('change',event=>{
+  const input=event.target;
+  if(input.dataset.incarnon&&section==='incarnon'&&incarnonItems.some(({id})=>id===input.dataset.incarnon)){
+    const key=incarnonPrefix+input.dataset.incarnon;
+    const error=input.closest('.inspector-content').querySelector('[role=alert]');
+    try{
+      if(input.checked)localStorage.setItem(key,'1');else localStorage.removeItem(key);
+      error.hidden=true;
+    }catch{input.checked=!input.checked;error.hidden=false;}
+    return;
+  }
+  const key=input.dataset.prime;
+  if(!key||section!=='prime')return;
+  const item=primeItems.find(row=>row.id===selected);
+  if(!item)return;
+  const part=key.slice(item.id.length+1), required=item.parts[part];
+  if(key!==item.id+':'+part||!required)return;
+  const count=input.type==='checkbox'?Number(input.checked):Number(input.value);
+  if(!Number.isInteger(count)||count<0||count>required)return;
+  let before=0;
+  const panel=input.closest('.inspector-content');
+  try{
+    const progress=readPrime(localStorage);
+    before=progress[key]??0;
+    progress[key]=count;
+    localStorage.setItem(primeKey,JSON.stringify(progress));
+    panel.querySelector('#prime-missing').textContent=t('primeMissing',{count:primeMissing(item,progress)});
+    panel.querySelector('#prime-error').hidden=true;
+  }catch{
+    if(input.type==='checkbox')input.checked=Boolean(before);else input.value=String(Math.min(before,required));
+    showError(panel.querySelector('#prime-error'),'arsenalSaveFailed');
+  }
+});
 $('#arsenal-filter').addEventListener('change',()=>{arsenalFilter=$('#arsenal-filter').value;render();saveLocation();});
 document.addEventListener('keydown',e=>{
   if($('#sidebar').classList.contains('open')){
